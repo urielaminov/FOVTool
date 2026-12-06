@@ -1,0 +1,458 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover, user-scalable=no">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="theme-color" content="#000000">
+<title>FOV Overlay</title>
+<style>
+  :root{
+    --g:#00ff00; --gd:rgba(0,255,0,.35); --bg:#050805; --txt:#c9d2c9; --dim:#7d887d; --red:#ff3030;
+    --mono:"SF Mono",ui-monospace,Menlo,Consolas,"Courier New",monospace;
+    --sat:env(safe-area-inset-top); --sab:env(safe-area-inset-bottom);
+  }
+  *{box-sizing:border-box;-webkit-tap-highlight-color:transparent}
+  html,body{margin:0;height:100%;background:#000;color:var(--txt);font:14px/1.4 var(--mono);
+    overflow:hidden;touch-action:none;overscroll-behavior:none;-webkit-user-select:none;user-select:none}
+  #stage{position:fixed;inset:0;overflow:hidden;background:#000;transform-origin:50% 50%;will-change:transform}
+  #video{width:100%;height:100%;object-fit:cover;display:block}
+  #overlay{position:fixed;inset:0;width:100%;height:100%;pointer-events:none}
+  .screen{position:fixed;inset:0;display:none}
+  .screen.on{display:block}
+
+  /* generic */
+  .eyebrow{letter-spacing:.35em;text-transform:uppercase;font-size:10px;color:var(--g);opacity:.85}
+  input[type=number]{font:inherit;color:var(--g);background:rgba(0,255,0,.05);border:1px solid var(--gd);
+    border-radius:8px;padding:9px 8px;width:84px;text-align:center;outline:none}
+  input[type=number]:focus{border-color:var(--g)}
+  .btn{font:inherit;color:var(--txt);background:rgba(255,255,255,.06);border:1px solid rgba(255,255,255,.18);
+    border-radius:10px;padding:10px 14px;cursor:pointer;letter-spacing:.1em;text-transform:uppercase;font-size:12px}
+  .btn:active{background:rgba(255,255,255,.16)}
+  .btn.primary{background:var(--g);color:#031203;border-color:var(--g);font-weight:700}
+  .link{background:none;border:none;color:var(--g);font:inherit;font-size:13px;cursor:pointer;letter-spacing:.06em}
+
+  /* setup */
+  #setup{background:radial-gradient(110% 70% at 50% 0,#0d1a0d,#050805 62%);align-items:center;justify-content:center}
+  #setup.on{display:flex}
+  .card{width:min(380px,90vw);text-align:center}
+  h1{margin:8px 0 26px;font-size:28px;font-weight:700;letter-spacing:.16em;color:#e8f0e8;text-transform:uppercase}
+  .field{display:flex;align-items:center;justify-content:center;gap:10px;margin-bottom:14px;color:var(--dim)}
+  .chips{display:flex;gap:6px;justify-content:center;flex-wrap:wrap;margin:0 0 20px}
+  .chips button{font:inherit;font-size:12px;color:var(--dim);background:transparent;border:1px solid rgba(255,255,255,.18);
+    border-radius:999px;padding:5px 11px;cursor:pointer}
+  .chips button.on{color:#031203;background:var(--g);border-color:var(--g);font-weight:700}
+  .or{color:var(--dim);margin:14px 0 8px;font-size:12px}
+  #err{color:var(--red);margin-top:14px;font-size:12px;min-height:1em}
+
+  /* calibrate */
+  #calib{align-items:flex-end;justify-content:center}
+  #calib.on{display:flex}
+  #calib .frameT,#calib .frameB{position:absolute;left:0;right:0;height:0;border-top:2px dashed var(--g);pointer-events:none}
+  #calib .frameT{top:calc(var(--sat) + 2px)} #calib .frameB{bottom:2px}
+  #calib .sheet{width:min(440px,94vw);margin-bottom:calc(var(--sab) + 14px);padding:16px;max-height:82vh;overflow-y:auto;
+    background:rgba(5,10,5,.82);border:1px solid var(--gd);border-radius:14px;backdrop-filter:blur(10px);-webkit-backdrop-filter:blur(10px)}
+  #calib h2{margin:4px 0 8px;font-size:20px;letter-spacing:.12em;text-transform:uppercase;color:#e8f0e8}
+  #calib p{margin:0 0 10px;color:var(--dim);font-size:12px}
+  .formula{color:var(--txt);font-size:12px;margin-bottom:10px}
+  .zinfo{color:var(--g);font-size:12px;margin-bottom:12px}
+  .grid{display:grid;grid-template-columns:1fr auto auto;gap:10px 8px;align-items:center;margin-bottom:12px;color:var(--dim);font-size:12px}
+  .res{font-size:22px;font-weight:700;color:var(--g)}
+  .btnrow{display:flex;gap:10px}.btnrow .btn{flex:1}
+
+  /* HUD */
+  #hud{pointer-events:none}
+  #hud button{pointer-events:auto}
+  .ctl{position:absolute;left:16px;display:flex;align-items:center;gap:8px;
+    font:inherit;font-size:11px;letter-spacing:.14em;text-transform:uppercase;color:#b4b9b4;
+    padding:8px 14px;border-radius:12px;border:1px solid rgba(255,255,255,.12);
+    background:linear-gradient(rgba(78,78,78,.78),rgba(26,26,26,.82));
+    box-shadow:0 2px 8px rgba(0,0,0,.45),inset 0 1px 0 rgba(255,255,255,.08)}
+  .ctl:active{filter:brightness(1.3)}
+  .ctl.on{color:var(--g);border-color:var(--g)}
+  #bStab{top:calc(var(--sat) + 13px)}
+  #bLevel{top:calc(var(--sat) + 56px)}
+  #stabV{display:none;color:var(--g)}
+  #bStab.on #stabV{display:inline}
+  .chip{position:absolute;top:calc(var(--sat) + 14px);padding:6px 12px;border-radius:10px;background:rgba(0,0,0,.6);
+    color:var(--g);font-size:14px;letter-spacing:.08em;display:none;font-variant-numeric:tabular-nums}
+  #tilt{left:50%;transform:translateX(-50%)}
+  #timer{right:16px;color:#fff}
+  #timer::before{content:"";display:inline-block;width:9px;height:9px;border-radius:50%;background:var(--red);margin-right:8px}
+  #recBtn{position:absolute;right:16px;top:50%;margin-top:-33px;width:66px;height:66px;border-radius:50%;padding:0;
+    border:4px solid #fff;background:rgba(70,70,70,.9);cursor:pointer;display:flex;align-items:center;justify-content:center;
+    box-shadow:0 2px 10px rgba(0,0,0,.5)}
+  #recBtn i{display:block;width:44px;height:44px;border-radius:50%;background:var(--red);transition:all .15s}
+  #recBtn.rec i{width:24px;height:24px;border-radius:5px}
+</style>
+</head>
+<body>
+
+<div id="stage"><video id="video" playsinline muted autoplay></video></div>
+<canvas id="overlay"></canvas>
+
+<!-- SETUP -->
+<section id="setup" class="screen on">
+  <div class="card">
+    <div class="eyebrow">Fieldview</div>
+    <h1>FOV Overlay</h1>
+    <div class="field">
+      <label for="vfovIn">Vertical FOV</label>
+      <input id="vfovIn" type="number" min="2" max="170" step="0.1" value="60" inputmode="decimal">
+      <span>°</span>
+    </div>
+    <div class="field" style="margin-bottom:8px">
+      <label for="zoomIn">Zoom</label>
+      <input id="zoomIn" type="number" min="0.1" max="20" step="0.1" value="1" inputmode="decimal">
+      <span>×</span>
+    </div>
+    <div class="chips" id="zChips"></div>
+    <button id="startBtn" class="btn primary" style="width:100%;padding:14px;font-size:14px">Start Camera</button>
+    <div class="or">or</div>
+    <button id="toCalib" class="link">Calibrate VFOV →</button>
+    <div id="err"></div>
+  </div>
+</section>
+
+<!-- CALIBRATE -->
+<section id="calib" class="screen">
+  <div class="frameT"></div><div class="frameB"></div>
+  <div class="sheet">
+    <div class="eyebrow">Fieldview</div>
+    <h2>Calibrate</h2>
+    <p>Stand at a known distance from a ruler. Center the ruler in the frame so the top and bottom edges align with the top and bottom of the screen.</p>
+    <div class="formula">VFOV = 2 × atan( (ruler/2) / distance )</div>
+    <div class="zinfo">Zoom: <span id="cZoom">1.0×</span> (the zoom chosen on the start screen)</div>
+    <div class="grid">
+      <label for="cRuler">Ruler height</label><input id="cRuler" type="number" min="1" step="0.1" value="100" inputmode="decimal"><span>cm</span>
+      <label for="cDist">Distance</label><input id="cDist" type="number" min="1" step="0.1" value="100" inputmode="decimal"><span>cm</span>
+    </div>
+    <div style="margin-bottom:12px"><span style="color:var(--dim);font-size:12px">Computed VFOV</span><br><span class="res" id="cOut">— °</span></div>
+    <div class="btnrow"><button id="cUse" class="btn primary">Use this VFOV</button><button id="cBack" class="btn">← Back</button></div>
+  </div>
+</section>
+
+<!-- HUD -->
+<section id="hud" class="screen">
+  <button id="bStab" class="ctl"><span>⊕</span><span>Stabilize</span><span id="stabV">0.0°</span></button>
+  <button id="bLevel" class="ctl"><span>◉</span><span>Level</span></button>
+  <div id="tilt" class="chip">TILT 0.0°</div>
+  <div id="timer" class="chip">00:00</div>
+  <button id="recBtn" aria-label="Record"><i></i></button>
+</section>
+
+<script>
+(() => {
+'use strict';
+const $ = id => document.getElementById(id);
+const video = $('video'), stage = $('stage'), cv = $('overlay');
+const D2R = Math.PI/180, R2D = 180/Math.PI;
+const store = {
+  get(k, d){ try{ const v = JSON.parse(localStorage.getItem(k)); return v ?? d; }catch(e){ return d; } },
+  set(k, v){ try{ localStorage.setItem(k, JSON.stringify(v)); }catch(e){} }
+};
+
+/* ---------- calibration memory (per zoom) ---------- */
+let cal = store.get('fov.cal', {});          // { "2.0": 31.4, ... } VFOV measured/used at that zoom
+let base = store.get('fov.base', 60);        // equivalent VFOV at 1×
+const zkey = z => (+z).toFixed(1);
+const vAt = (b, z) => 2 * Math.atan(Math.tan(b*D2R/2) / z) * R2D;
+function suggestVfov(z){ return cal[zkey(z)] || vAt(base, z); }
+function saveCal(z, v){
+  cal[zkey(z)] = v; base = 2 * Math.atan(Math.tan(v*D2R/2) * z) * R2D;
+  store.set('fov.cal', cal); store.set('fov.base', base);
+}
+
+const S = {
+  stream:null, track:null, hw:null, zoomReq: store.get('fov.zoom', 1), zoom:1, digital:1, vfov:60,
+  rawPitch:0, rawRoll:0, sp:0, sr:0, hasMotion:false, motionBound:false,
+  stab:false, level:false, rec:null, chunks:[], t0:0, timer:null, screen:'setup'
+};
+
+/* ---------- setup: zoom chosen before starting ---------- */
+const ZOOMS = [0.5, 1, 2, 3, 5, 10];
+function buildChips(){
+  const el = $('zChips'); el.innerHTML = '';
+  ZOOMS.forEach(z => {
+    const b = document.createElement('button');
+    b.textContent = z + '×'; b.dataset.z = z;
+    b.onclick = () => { $('zoomIn').value = z; onZoomChange(); };
+    el.appendChild(b);
+  });
+}
+function onZoomChange(){
+  const z = parseFloat($('zoomIn').value);
+  if (!(z > 0)) return;
+  S.zoomReq = z; store.set('fov.zoom', z);
+  $('vfovIn').value = suggestVfov(z).toFixed(1);
+  document.querySelectorAll('#zChips button').forEach(b => b.classList.toggle('on', Math.abs(+b.dataset.z - z) < 1e-6));
+}
+buildChips();
+$('zoomIn').value = S.zoomReq;
+$('zoomIn').oninput = onZoomChange;
+onZoomChange();
+
+/* ---------- screens + history (system Back returns to setup) ---------- */
+function show(name, mode){
+  S.screen = name;
+  for (const id of ['setup','calib','hud']) $(id).classList.toggle('on', id === name);
+  if (mode === 'push') history.pushState({s:name}, '');
+  else if (mode === 'replace') history.replaceState({s:name}, '');
+  applyStageTransform();
+}
+addEventListener('popstate', () => {
+  if (S.screen !== 'setup'){ stopStream(); S.stab = S.level = false; syncButtons(); show('setup'); }
+});
+function goBack(){ if (history.state && history.state.s) history.back(); else { stopStream(); show('setup'); } }
+
+/* ---------- motion sensors ---------- */
+function onOri(e){
+  if (e.beta == null || e.gamma == null) return;
+  S.hasMotion = true; S.rawPitch = e.beta - 90; S.rawRoll = e.gamma;
+}
+function askMotion(){
+  try{
+    if (typeof DeviceOrientationEvent !== 'undefined' && typeof DeviceOrientationEvent.requestPermission === 'function'){
+      DeviceOrientationEvent.requestPermission().then(r => { if (r === 'granted') bindMotion(); }).catch(()=>{});
+      return;
+    }
+  }catch(e){}
+  bindMotion();
+}
+function bindMotion(){
+  if (S.motionBound) return;
+  addEventListener('deviceorientation', onOri, true); S.motionBound = true;
+}
+
+/* ---------- camera + zoom ---------- */
+function stopStream(){
+  if (S.rec) { try{ S.rec.stop(); }catch(e){} }
+  if (S.stream) S.stream.getTracks().forEach(t => t.stop());
+  S.stream = S.track = null;
+}
+async function startCamera(z){
+  stopStream();
+  const stream = await navigator.mediaDevices.getUserMedia({
+    video:{ facingMode:{ideal:'environment'}, width:{ideal:1920}, height:{ideal:1080} }, audio:false });
+  S.stream = stream; S.track = stream.getVideoTracks()[0];
+  video.srcObject = stream;
+  try{ await video.play(); }catch(e){}
+  const caps = (S.track.getCapabilities && S.track.getCapabilities()) || {};
+  S.hw = caps.zoom ? { min:caps.zoom.min, max:caps.zoom.max } : null;
+  if (S.hw){                                   // optical / hardware zoom
+    const z2 = Math.min(S.hw.max, Math.max(S.hw.min, z));
+    try{ await S.track.applyConstraints({advanced:[{zoom:z2}]}); }catch(e){}
+    S.zoom = z2; S.digital = 1;
+  } else {                                     // digital zoom fallback
+    S.zoom = Math.min(10, Math.max(1, z)); S.digital = S.zoom;
+  }
+}
+
+/* ---------- stabilize transform ---------- */
+function applyStageTransform(){
+  let rot = 0, s = S.digital;
+  if (S.stab && S.hasMotion && S.screen === 'hud'){
+    rot = S.sr;
+    const a = Math.abs(rot) * D2R, ar = Math.max(innerWidth/innerHeight, innerHeight/innerWidth);
+    s *= Math.cos(a) + Math.sin(a) * ar;
+  }
+  stage.style.transform = `rotate(${rot}deg) scale(${s})`;
+}
+
+/* ---------- overlay: green degree ruler ---------- */
+const G = '#00ff00';
+const TIERS = [ {M:1,m:.5,n:.1}, {M:2,m:1,n:.2}, {M:5,m:1,n:.5}, {M:10,m:5,n:1}, {M:30,m:10,n:5}, {M:45,m:15,n:5} ];
+const near = x => Math.abs(x - Math.round(x)) < 1e-4;
+
+function draw(){
+  const dpr = devicePixelRatio || 1, W = innerWidth, H = innerHeight;
+  if (cv.width !== Math.round(W*dpr) || cv.height !== Math.round(H*dpr)){ cv.width = Math.round(W*dpr); cv.height = Math.round(H*dpr); }
+  const c = cv.getContext('2d');
+  c.setTransform(dpr,0,0,dpr,0,0); c.clearRect(0,0,W,H);
+
+  S.sp += (S.rawPitch - S.sp) * 0.2; S.sr += (S.rawRoll - S.sr) * 0.2;
+
+  if (S.screen === 'hud'){
+    applyStageTransform();
+    if (S.stab) $('stabV').textContent = (S.hasMotion ? S.sr.toFixed(1) : '0.0') + '°';
+    if (S.level) $('tilt').textContent = 'TILT ' + (S.hasMotion ? S.sp.toFixed(1) : '0.0') + '°';
+
+    const cx = W/2, cy = H/2, ppd = H / S.vfov;
+    const t = TIERS.find(t => t.M * ppd >= 70) || TIERS[TIERS.length - 1];
+    const half = S.vfov/2 + t.n;
+    c.font = '14px "SF Mono",ui-monospace,Menlo,Consolas,"Courier New",monospace';
+    c.textBaseline = 'middle'; c.textAlign = 'left'; c.lineCap = 'butt'; c.strokeStyle = G;
+
+    // spine
+    c.globalAlpha = .55; c.lineWidth = 1;
+    c.beginPath(); c.moveTo(cx, 0); c.lineTo(cx, H); c.stroke(); c.globalAlpha = 1;
+
+    // ticks
+    for (let i = Math.ceil(-half/t.n); i <= Math.floor(half/t.n); i++){
+      const a = +(i * t.n).toFixed(4), y = cy - a * ppd;
+      if (y < -20 || y > H + 20) continue;
+      const major = near(a / t.M), mid = !major && near(a / t.m);
+      if (!major && !mid && t.n * ppd < 4) continue;
+      const len = major ? 18 : (mid ? 11 : 6);
+      c.lineWidth = major ? 2 : (mid ? 1.5 : 1);
+      c.beginPath(); c.moveTo(cx - len, y); c.lineTo(cx + len, y); c.stroke();
+      if (major){
+        const txt = (Math.abs(a) < 1e-9 ? 0 : Math.round(a)) + '°', w = c.measureText(txt).width + 12;
+        c.fillStyle = 'rgba(0,0,0,.62)'; c.fillRect(cx + 22, y - 9, w, 18);
+        c.fillStyle = G; c.fillText(txt, cx + 28, y + 1);
+      }
+    }
+
+    // centre crosshair
+    c.lineWidth = 2;
+    c.beginPath(); c.moveTo(cx, cy - 22); c.lineTo(cx, cy + 22); c.moveTo(cx - 20, cy); c.lineTo(cx + 20, cy); c.stroke();
+    c.strokeRect(cx - 6, cy - 6, 12, 12);
+
+    // level mode: true horizon from the motion sensors
+    if (S.level && S.hasMotion){
+      c.save(); c.translate(cx, cy);
+      if (!S.stab) c.rotate(-S.sr * D2R);
+      const y = S.sp * ppd;
+      c.setLineDash([14, 8]); c.lineWidth = 2;
+      c.beginPath(); c.moveTo(-W, y); c.lineTo(W, y); c.stroke();
+      c.setLineDash([]); c.fillStyle = G; c.textAlign = 'left'; c.fillText('HORIZON', 70, y - 12);
+      c.restore();
+    }
+
+    // thin bottom edge line
+    c.globalAlpha = .8; c.lineWidth = 1;
+    c.beginPath(); c.moveTo(0, H - .5); c.lineTo(W, H - .5); c.stroke(); c.globalAlpha = 1;
+  }
+  requestAnimationFrame(draw);
+}
+
+/* ---------- recording ---------- */
+function toggleRec(){
+  if (!S.stream) return;
+  if (S.rec){ S.rec.stop(); return; }
+  if (typeof MediaRecorder === 'undefined'){ flash('Recording is not supported in this browser'); return; }
+  const types = ['video/mp4','video/webm;codecs=vp9','video/webm;codecs=vp8','video/webm'];
+  const mt = types.find(t => MediaRecorder.isTypeSupported && MediaRecorder.isTypeSupported(t)) || '';
+  S.chunks = [];
+  let r;
+  try{ r = new MediaRecorder(S.stream, mt ? {mimeType:mt} : undefined); }catch(e){ flash('Could not start recording'); return; }
+  r.ondataavailable = e => { if (e.data && e.data.size) S.chunks.push(e.data); };
+  r.onstop = () => {
+    clearInterval(S.timer); S.rec = null;
+    $('recBtn').classList.remove('rec'); $('timer').style.display = 'none';
+    const type = r.mimeType || mt || 'video/webm', blob = new Blob(S.chunks, {type});
+    if (blob.size){
+      const a = document.createElement('a');
+      a.href = URL.createObjectURL(blob);
+      a.download = 'fov-' + new Date().toISOString().replace(/[:.]/g,'-') + (type.includes('mp4') ? '.mp4' : '.webm');
+      document.body.appendChild(a); a.click(); a.remove();
+      setTimeout(() => URL.revokeObjectURL(a.href), 4000);
+    }
+  };
+  r.start(); S.rec = r; S.t0 = Date.now();
+  $('recBtn').classList.add('rec');
+  const tm = $('timer'); tm.style.display = 'block'; tm.textContent = '00:00';
+  S.timer = setInterval(() => {
+    const s = Math.floor((Date.now() - S.t0)/1000);
+    tm.textContent = String(Math.floor(s/60)).padStart(2,'0') + ':' + String(s%60).padStart(2,'0');
+  }, 250);
+}
+
+/* ---------- toast ---------- */
+let toast;
+function flash(msg){
+  if (!toast){
+    toast = document.createElement('div');
+    toast.style.cssText = 'position:fixed;bottom:calc(env(safe-area-inset-bottom) + 24px);left:50%;transform:translateX(-50%);max-width:90vw;padding:8px 14px;z-index:9;font-size:12px;background:rgba(0,0,0,.75);color:#dfe;border:1px solid rgba(0,255,0,.35);border-radius:10px;display:none;text-align:center';
+    document.body.appendChild(toast);
+  }
+  toast.textContent = msg; toast.style.display = 'block';
+  clearTimeout(toast._t); toast._t = setTimeout(() => toast.style.display = 'none', 3200);
+}
+
+/* ---------- buttons ---------- */
+function syncButtons(){
+  $('bStab').classList.toggle('on', S.stab);
+  $('bLevel').classList.toggle('on', S.level);
+  $('tilt').style.display = S.level ? 'block' : 'none';
+  $('timer').style.display = S.rec ? 'block' : 'none';
+}
+$('bStab').onclick = () => {
+  if (!S.hasMotion){ flash('No motion sensor available'); return; }
+  S.stab = !S.stab; syncButtons();
+};
+$('bLevel').onclick = () => {
+  if (!S.hasMotion){ flash('No motion sensor available'); return; }
+  S.level = !S.level; syncButtons();
+};
+$('recBtn').onclick = toggleRec;
+
+/* ---------- start / calibrate flow ---------- */
+function readSetup(){
+  const v = parseFloat($('vfovIn').value), z = parseFloat($('zoomIn').value);
+  if (!(z > 0)) { $('err').textContent = 'Enter a zoom above 0.'; return false; }
+  if (!(v > 1 && v < 180)) { $('err').textContent = 'Enter a vertical FOV between 1° and 180°.'; return false; }
+  S.vfov = v; S.zoomReq = z; store.set('fov.zoom', z); return true;
+}
+async function begin(to){
+  $('err').textContent = '';
+  if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia){
+    $('err').textContent = 'Camera access needs HTTPS (or localhost) and a supported browser.'; return false;
+  }
+  askMotion();
+  try{ await startCamera(S.zoomReq); }
+  catch(e){
+    $('err').textContent = e && e.name === 'NotAllowedError' ? 'Camera permission was denied.' : 'Could not open the camera: ' + (e && e.message || e);
+    return false;
+  }
+  const notes = [];
+  if (Math.abs(S.zoom - S.zoomReq) > 0.05){
+    notes.push(`Zoom set to ${S.zoom.toFixed(1)}× (limit of this camera)`);
+    if (to === 'hud') S.vfov = vAt(2 * Math.atan(Math.tan(S.vfov*D2R/2) * S.zoomReq) * R2D, S.zoom);
+  }
+  if (!S.hw && S.zoom > 1.001) notes.push('Digital zoom (optical zoom is not available in this browser)');
+  if (to === 'hud') saveCal(S.zoom, S.vfov);
+  S.stab = S.level = false; syncButtons();
+  show(to, 'push');
+  if (notes.length) flash(notes.join(' · '));
+  return true;
+}
+$('startBtn').onclick = async () => { if (readSetup()) await begin('hud'); };
+$('toCalib').onclick = async () => {
+  const z = parseFloat($('zoomIn').value);
+  if (!(z > 0)) { $('err').textContent = 'Enter a zoom above 0.'; return; }
+  S.zoomReq = z; store.set('fov.zoom', z);
+  if (await begin('calib')){
+    $('cZoom').textContent = S.zoom.toFixed(1) + '× ' + (S.hw ? 'optical' : 'digital');
+    calcCalib();
+  }
+};
+$('cBack').onclick = goBack;
+
+function calcCalib(){
+  const r = parseFloat($('cRuler').value), d = parseFloat($('cDist').value);
+  if (r > 0 && d > 0){
+    const v = 2 * Math.atan((r/2)/d) * R2D;
+    if (v < 179){ $('cOut').textContent = v.toFixed(1) + ' °'; return v; }
+  }
+  $('cOut').textContent = '— °'; return null;
+}
+$('cRuler').oninput = $('cDist').oninput = calcCalib;
+$('cUse').onclick = () => {
+  const v = calcCalib(); if (!v) return;
+  S.vfov = v; saveCal(S.zoom, v);
+  $('zoomIn').value = S.zoom.toFixed(1); S.zoomReq = S.zoom; store.set('fov.zoom', S.zoom);
+  $('vfovIn').value = v.toFixed(1); onZoomChange();
+  $('vfovIn').value = v.toFixed(1);
+  S.stab = S.level = false; syncButtons();
+  show('hud', 'replace');
+};
+
+document.addEventListener('visibilitychange', () => { if (document.hidden && S.rec) S.rec.stop(); });
+syncButtons();
+requestAnimationFrame(draw);
+})();
+</script>
+</body>
+</html>
